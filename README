@@ -1,0 +1,76 @@
+# Modern ETL Pipeline with Airflow, Spark, MinIO, and PostgreSQL
+
+![ETL Pipeline Architecture](docs/architecture.png)
+
+This project demonstrates a production-ready ETL pipeline using modern open-source technologies:
+- **Orchestration**: Apache Airflow (v2.7)
+- **Compute**: PySpark (v3.4)
+- **Storage**: MinIO (S3-compatible) and PostgreSQL
+- **Monitoring**: Flower (for Airflow) and MinIO Console
+
+## Key Features
+- Containerized infrastructure using Docker
+- S3-compatible storage with MinIO
+- Spark-based data processing
+- PostgreSQL data warehouse
+- Data validation and quality checks
+- Complete CI/CD pipeline setup
+- Production-ready configuration
+- Comprehensive monitoring
+
+## Project Structure
+
+etl-pipeline/
+├── docker-compose.yaml # Main service definitions
+├── .env # Environment variables
+├── scripts/ # Initialization scripts
+│ ├── init-minio.sh # MinIO bucket setup
+│ └── backup.sh # Database backup script
+├── airflow/ # Airflow configuration
+│ ├── docker/ # Airflow Docker image
+│ │ ├── Dockerfile # Custom Dockerfile
+│ │ └── requirements.txt # Python dependencies
+│ ├── dags/ # Data pipelines
+│ │ ├── advanced_etl.py # Main ETL pipeline
+│ │ ├── simple_etl.py # Basic example pipeline
+│ │ └── utils/ # Utility functions
+│ │ ├── s3_utils.py # MinIO/S3 operations
+│ │ └── spark_utils.py # Spark session management
+│ └── scripts/
+│ └── init-airflow.sh # Airflow initialization
+├── postgres/ # Database setup
+│ └── init.sql # Schema initialization
+├── docs/ # Documentation
+│ ├── architecture.png # System diagram
+│ └── monitoring.md # Monitoring guide
+├── tests/ # Test scripts
+│ └── test_etl.py # Pipeline tests
+└── .github/workflows/ # CI/CD pipelines
+└── main.yml # GitHub Actions config
+
+
+## Getting Started
+For detailed setup instructions, see the [Setup Guide](SETUP_GUIDE.md)
+
+## Access Services
+| Service         | URL                     | Credentials         |
+|-----------------|-------------------------|---------------------|
+| Airflow UI      | http://localhost:8080   | admin/admin         |
+| MinIO Console   | http://localhost:9001   | minioadmin/minioadmin |
+| Flower (Monitor)| http://localhost:5555   | -                   |
+| PostgreSQL      | localhost:5432          | airflow/airflow     |
+
+## Key Commands
+```bash
+# Start services
+docker-compose up -d --build
+
+# Stop services
+docker-compose down
+
+# Reset environment
+docker-compose down -v
+rm -rf pgdata minio_data
+
+# Test Spark connection
+docker-compose exec airflow-webserver python -c "from dags.utils.spark_utils import get_spark_session; spark = get_spark_session(); print('Spark OK!'); spark.stop()"
