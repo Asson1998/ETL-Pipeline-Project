@@ -1,94 +1,98 @@
-version: "3.8"
+version: '3.8'
+
 services:
   postgres:
     image: postgres:13
     environment:
-      POSTGRES_USER: airflow
-      POSTGRES_PASSWORD: airflow
-      POSTGRES_DB: airflow
+      - POSTGRES_USER=airflow
+      - POSTGRES_PASSWORD=airflow
+      - POSTGRES_DB=airflow
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - postgres-db-volume:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      test: ["CMD-SHELL", "pg_isready -U airflow"]
       interval: 5s
       timeout: 5s
-      retries: 30
-    networks:
-      - etl-net
+      retries: 5
 
   minio:
     image: minio/minio
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports:
-      - "9000:9000"
-      - "9001:9001"
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
     volumes:
-      - minio_data:/data
-    networks:
-      - etl-net
+      - minio-volume:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
 
   airflow-webserver:
-    build: 
+    build:
       context: ./airflow/docker
-    command: >
-      bash -c "
-        if [ ! -f /opt/airflow/airflow-init-complete ]; then
-          airflow db init;
-          airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com;
-          touch /opt/airflow/airflow-init-complete;
-        fi;
-        airflow webserver
-      "
-    ports:
-      - "8080:8080"
+    environment:
+      - AIRFLOW__CORE__SECRET_KEY=airflow_secret_key_12345
+      - AIRFLOW__WEBSERVER__SECRET_KEY=airflow_secret_key_12345
+      - AIRFLOW__CORE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__CORE__FERNET_KEY=46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqDDho=
+      - AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=true
+      - AIRFLOW__CORE__LOAD_EXAMPLES=false
+      - PATH=/home/airflow/.local/bin:${PATH}
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./airflow/scripts:/opt/airflow/scripts
-      - /etc/localtime:/etc/localtime:ro
-    environment:
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
-      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
-      AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: "600"
-      AIRFLOW__WEBSERVER__SECRET_KEY: "7f2b4c6199371f7ac58ca77defe5e797d4174e7a60ab77367d7a214971ba"
-      AIRFLOW_CONN_AWS_S3_CONN: 's3://minioadmin:minioadmin@minio:9000?scheme=http'
-      AIRFLOW_VAR_S3_ENDPOINT: 'http://minio:9000'
+      - ./data:/data
+    ports:
+      - "8080:8080"
+    command: webserver
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - etl-net
+      minio:
+        condition: service_started
 
   airflow-scheduler:
-    build: 
-      context: ./airflow/docker
-    command: >
-      bash -c "
-        while ! airflow db check; do sleep 5; done;
-        airflow scheduler
-      "
+    image: etl-pipeline-project-airflow-webserver
+    environment:
+      - AIRFLOW__CORE__SECRET_KEY=airflow_secret_key_12345
+      - AIRFLOW__WEBSERVER__SECRET_KEY=airflow_secret_key_12345
+      - AIRFLOW__CORE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__CORE__FERNET_KEY=46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqDDho=
+      - PATH=/home/airflow/.local/bin:${PATH}
     volumes:
       - ./airflow/dags:/opt/airflow/dags
-      - /etc/localtime:/etc/localtime:ro
-    environment:
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
-      AIRFLOW__WEBSERVER__SECRET_KEY: "7f2b4c6199371f7ac58ca77defe5e797d4174e7a60ab77367d7a214971ba"
-      AIRFLOW_CONN_AWS_S3_CONN: 's3://minioadmin:minioadmin@minio:9000?scheme=http'
-      AIRFLOW_VAR_S3_ENDPOINT: 'http://minio:9000'
+      - ./airflow/scripts:/opt/airflow/scripts
+      - ./data:/data
+    command: scheduler
     depends_on:
-      - airflow-webserver
-    networks:
-      - etl-net
+      postgres:
+        condition: service_healthy
+      airflow-webserver:
+        condition: service_started
+
+  airflow-worker:
+    image: etl-pipeline-project-airflow-webserver
+    environment:
+      - AIRFLOW__CORE__SECRET_KEY=airflow_secret_key_12345
+      - AIRFLOW__WEBSERVER__SECRET_KEY=airflow_secret_key_12345
+      - AIRFLOW__CORE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+      - AIRFLOW__CORE__FERNET_KEY=46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqDDho=
+      - PATH=/home/airflow/.local/bin:${PATH}
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/scripts:/opt/airflow/scripts
+      - ./data:/data
+    command: celery worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-scheduler:
+        condition: service_started
 
 volumes:
-  pgdata:
-  minio_data:
-
-networks:
-  etl-net:
-    driver: bridge
+  postgres-db-volume:
+  minio-volume:
